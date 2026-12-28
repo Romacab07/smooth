@@ -13,6 +13,11 @@ use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 
+/// Plays the Windows notification sound without blocking. False if the sound scheme has none.
+pub fn notify_sound() -> bool {
+    unsafe { PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT).as_bool() }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Device {
     pub id: String,

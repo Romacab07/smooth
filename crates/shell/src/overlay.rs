@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::painter::Shared;
 use smooth_compose::parts::{Frame, Lens};
-use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::play::{Away, Carrier, Held, Signal, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::color::Color;
 use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
@@ -235,6 +235,8 @@ pub struct Overlay {
     bars: ContainerVisual,
     panels: ContainerVisual,
     touch: Touch,
+    signal: Signal,
+    signal_until: Option<Instant>,
     style: GlassStyle,
     wall: Option<Layer>,
     lens: Lens,
@@ -303,8 +305,10 @@ impl Overlay {
         pin(&desk, edge, m)?;
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let touch = Touch::new(gfx, edge.turn((620.0 * scale, 150.0 * scale)), Self::glow(st))?;
+        let signal = Signal::new(gfx, (m.w as f32, (240.0 * scale).min(m.h as f32)), m.h as f32, st.pal.accent)?;
         let feeler = c.CreateSpriteVisual()?;
         feeler.SetSize(Vector2 { X: 1.0, Y: 1.0 })?;
+        desk.Children()?.InsertAtBottom(&signal.visual)?;
         desk.Children()?.InsertAtTop(&feeler)?;
         desk.Children()?.InsertAtTop(&touch.visual)?;
         desk.Children()?.InsertAtTop(&bars)?;
@@ -328,6 +332,8 @@ impl Overlay {
             bars,
             panels,
             touch,
+            signal,
+            signal_until: None,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
             wall: None,
             lens: Lens::new(gfx)?,
@@ -1308,6 +1314,17 @@ impl Overlay {
     pub fn spares(&self, (x, y): (i32, i32)) -> bool {
         self.side != Side::Here && if self.edge == Edge::Right { y < self.m.y + self.spared } else { x >= self.m.x + self.m.w - self.spared }
     }
+    /// Wash the bottom edge of the screen for a moment, even while the bar is hidden.
+    pub fn signal(&mut self, _st: &State, motion: Motion) {
+        let time = Duration::from_millis(if motion.reduced { 1400 } else { 2800 });
+        if self.signal.pulse(time, motion.reduced).is_ok() {
+            self.signal_until = Some(Instant::now() + time + Duration::from_millis(40));
+            self.hide_at = None;
+            self.out = false;
+            win::visible(self.show, true);
+            win::raise(self.show);
+        }
+    }
     /// The pointer touches the edge where the bar is hidden: answer at once. `at`: where along the edge.
     pub fn touched(&mut self, motion: Motion, at: f32) {
         let time = motion.bloom();
@@ -1411,7 +1428,8 @@ impl Overlay {
     /// Cover no more of the screen than what is drawn needs. Whoever lets you pick a window, like the Snipping Tool,
     /// takes the topmost one under the pointer, and would find nothing but ours. Returns when to look again.
     fn fit(&mut self, now: Instant) -> Option<Instant> {
-        let open = [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().any(|s| s.is_some())
+        let open = self.signal_until.is_some_and(|t| now < t)
+            || [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().any(|s| s.is_some())
             || self.bar.iter().any(|b| !matches!(b.1.what, What::Island(_)))
             || !self.leaving.is_empty()
             || !self.fading_drags.is_empty()
@@ -1482,10 +1500,22 @@ impl Overlay {
             now < *t
         });
         soon(self.fading_drags.iter().map(|f| f.1).min());
+        if self.signal_until.is_some_and(|t| now >= t) {
+            self.signal_until = None;
+            if self.side == Side::Gone {
+                self.out = true;
+                win::visible(self.show, false);
+            }
+        }
+        soon(self.signal_until);
         if self.hide_at.is_some_and(|t| now >= t) {
-            self.hide_at = None;
-            self.out = true;
-            win::visible(self.show, false);
+            if let Some(until) = self.signal_until.filter(|u| now < *u) {
+                self.hide_at = Some(until);
+            } else {
+                self.hide_at = None;
+                self.out = true;
+                win::visible(self.show, false);
+            }
         }
         soon(self.hide_at);
         soon(self.fit(now));

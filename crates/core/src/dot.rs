@@ -133,7 +133,6 @@ pub struct Chat {
     pub page: Page,
     pub online: bool,
     pub probe: Option<Instant>,
-    pub visible: Option<bool>,
     pub dots: Vec<Dot>,
     pub models: Vec<String>,
     pub default_model: String,
@@ -149,6 +148,14 @@ pub struct Chat {
     pub generation: u64,
     pub reading: bool,
     pub next_state: Option<Instant>,
+    pub engaged: Option<bool>,
+    /// The id of the last reply already seen in the open chat.
+    pub seen_reply: Option<String>,
+    /// Whether the messages of the current chat have been read at least once.
+    pub baseline: bool,
+    /// A message was sent from here and its answer has not been announced yet.
+    pub awaiting: Option<Instant>,
+    pub saw_busy: bool,
 }
 impl Chat {
     pub fn current(&self, cfg: &DotCfg) -> Option<&Dot> {
@@ -181,6 +188,56 @@ impl Chat {
         self.online = success && now.duration_since(started) <= DEADLINE;
         was != self.online
     }
+    /// The latest finished reply a message list carries: the dot's words or a card.
+    fn last_reply(messages: &[Message]) -> Option<String> {
+        messages.iter().rev().find(|m| m.role == "card" || (m.role == "dot" && (!m.text.trim().is_empty() || !m.attachments.is_empty()))).map(|m| m.id.clone())
+    }
+    /// Whether the dot is still working on an answer.
+    pub fn active(&self, dot_id: &str) -> bool {
+        self.dots.iter().any(|d| d.id == dot_id && matches!(d.status.as_str(), "working" | "running"))
+    }
+    pub fn watching(&self, dot_id: &str) -> bool {
+        self.awaiting.is_some() || self.active(dot_id)
+    }
+    /// Remember what was already answered right before sending a message.
+    pub fn expect_reply(&mut self) {
+        self.seen_reply = Self::last_reply(&self.messages);
+        self.baseline = true;
+        self.awaiting = Some(Instant::now());
+        self.saw_busy = false;
+    }
+    pub fn stop_waiting(&mut self) {
+        self.awaiting = None;
+        self.saw_busy = false;
+    }
+    /// Look for a new finished reply in the loaded messages. Only a reply whose dot is no
+    /// longer working counts; streaming text is left alone until it is complete.
+    pub fn observe(&mut self, dot_id: &str, allow: bool, has_history: bool) -> bool {
+        let active = self.active(dot_id);
+        if active {
+            self.saw_busy = true;
+        }
+        if has_history {
+            let newest = Self::last_reply(&self.messages);
+            if !self.baseline {
+                self.seen_reply = newest;
+                self.baseline = true;
+            } else if !active && newest != self.seen_reply {
+                let noticed = allow && newest.is_some();
+                self.seen_reply = newest;
+                if noticed {
+                    self.awaiting = None;
+                    self.saw_busy = false;
+                    return true;
+                }
+            }
+        }
+        if !active && (self.saw_busy || self.awaiting.is_some_and(|t| t.elapsed() > Duration::from_secs(600))) {
+            self.awaiting = None;
+            self.saw_busy = false;
+        }
+        false
+    }
     pub fn invalidate(&mut self) {
         self.generation += 1;
         self.reading = false;
@@ -194,6 +251,10 @@ impl Chat {
         self.conversation = None;
         self.messages.clear();
         self.error = None;
+        self.seen_reply = None;
+        self.baseline = false;
+        self.awaiting = None;
+        self.saw_busy = false;
     }
     pub fn apply(&mut self, mut state: Snapshot, include_history: bool) -> bool {
         state.dots.retain(|d| valid_id(&d.id));
@@ -271,5 +332,40 @@ mod tests {
         c.conversation = Some("conv_deleted".into());
         assert!(c.apply(state(), true));
         assert!(c.messages.is_empty() && c.fresh && c.conversation.is_none());
+    }
+    #[test]
+    fn replies_notice_once_and_only_after_the_dot_stops_working() {
+        let reply = |id: &str, text: &str| Message { id: id.into(), role: "dot".into(), text: text.into(), card: None, attachments: vec![] };
+        let mut c = Chat { dots: vec![Dot { id: "d".into(), name: "D".into(), status: "idle".into(), activity: None, model: None }], messages: vec![reply("m1", "old")], ..Default::default() };
+        assert!(!c.observe("d", true, true));
+        assert_eq!(c.seen_reply.as_deref(), Some("m1"));
+        c.expect_reply();
+        assert!(c.watching("d"));
+        c.dots[0].status = "working".into();
+        c.messages.push(reply("m2", "streaming"));
+        assert!(!c.observe("d", true, true));
+        c.dots[0].status = "idle".into();
+        assert!(c.observe("d", true, true));
+        assert!(!c.watching("d"));
+        assert_eq!(c.seen_reply.as_deref(), Some("m2"));
+        assert!(!c.observe("d", true, true));
+        c.messages.push(Message { id: "c1".into(), role: "card".into(), text: "Approve?".into(), card: None, attachments: vec![] });
+        assert!(!c.observe("d", false, true));
+        assert_eq!(c.seen_reply.as_deref(), Some("c1"));
+    }
+    #[test]
+    fn metadata_without_history_does_not_set_a_baseline() {
+        let mut c = Chat { dots: vec![Dot { id: "d".into(), name: "D".into(), status: "working".into(), activity: None, model: None }], ..Default::default() };
+        assert!(!c.observe("d", true, false));
+        assert!(!c.baseline);
+        assert!(c.watching("d"));
+        c.expect_reply();
+        assert!(!c.observe("d", true, false));
+        assert!(c.awaiting.is_some());
+        c.dots[0].status = "idle".into();
+        assert!(!c.observe("d", true, false));
+        assert!(c.awaiting.is_none());
+        c.reset_thread(false);
+        assert!(c.awaiting.is_none() && !c.baseline && c.seen_reply.is_none());
     }
 }

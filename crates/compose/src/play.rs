@@ -257,3 +257,33 @@ impl Touch {
         crate::glass::zoom(&self.visual, Some(0.35), 1.0, time)
     }
 }
+
+/// Light along the bottom edge of a screen: an answer arrived, without taking focus.
+pub struct Signal {
+    pub visual: SpriteVisual,
+}
+impl Signal {
+    pub fn new(gfx: &Gfx, size: (f32, f32), bottom: f32, col: Color) -> Result<Signal> {
+        let c = &gfx.compositor;
+        let visual = c.CreateSpriteVisual()?;
+        visual.SetSize(Vector2 { X: size.0, Y: size.1 })?;
+        visual.SetOffset(Vector3 { X: 0.0, Y: bottom - size.1, Z: 0.0 })?;
+        let brush = c.CreateLinearGradientBrush()?;
+        brush.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        brush.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        for (at, alpha) in [(0.0, 0.0), (0.42, 0.06), (0.80, 0.24), (1.0, 0.52)] {
+            brush.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(col.alpha(alpha)))?)?;
+        }
+        visual.SetBrush(&brush)?;
+        visual.SetOpacity(0.0)?;
+        Ok(Signal { visual })
+    }
+    /// Rise quickly and fade out slowly.
+    pub fn pulse(&self, time: Duration, reduced: bool) -> Result<()> {
+        if time.is_zero() {
+            return Ok(());
+        }
+        let keys: &[(f32, f32)] = if reduced { &[(0.0, 0.0), (0.35, 1.0), (1.0, 0.0)] } else { &[(0.0, 0.0), (0.10, 1.0), (0.35, 0.85), (1.0, 0.0)] };
+        shine(&self.visual, keys, time)
+    }
+}

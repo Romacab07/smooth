@@ -8,7 +8,7 @@ use serde_json::json;
 use smooth_core::config::Island;
 use smooth_core::dot::{valid_id, DotCfg, History, Page, Pending, Sent, Snapshot, Upload, DEADLINE, MAX_BYTES, MAX_FILES};
 use smooth_core::i18n::tr;
-use smooth_platform::{util, web};
+use smooth_platform::{audio, util, web};
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -77,31 +77,34 @@ impl App {
         self.panel() == Some(&What::Widget(Island::OpenDot))
     }
     pub fn dot_demand(&mut self, bar: bool) {
+        let dot_id = self.st.cfg.dot.dot.clone();
         if !self.st.cfg.bar.order.contains(&Island::OpenDot) && !self.dot_open() {
-            if self.st.dot.visible.take().is_some() {
+            if self.st.dot.engaged.take().is_some() {
                 self.cancel(Tick::DotProbe);
                 self.cancel(Tick::DotDeadline);
                 self.cancel(Tick::DotRead);
                 self.st.dot.invalidate();
                 self.st.dot.online = false;
                 self.st.dot.probe = None;
+                self.st.dot.stop_waiting();
             }
             return;
         }
-        let visible = self.dot_open() || bar;
-        let previous = self.st.dot.visible.replace(visible);
-        if previous != Some(visible) {
-            self.later(Tick::DotProbe, if visible || previous.is_none() { 0 } else { 20_000 });
+        let visual = self.dot_open() || bar;
+        let engaged = visual || self.st.dot.watching(&dot_id);
+        let previous = self.st.dot.engaged.replace(engaged);
+        if previous != Some(engaged) {
+            self.later(Tick::DotProbe, if engaged || previous.is_none() { 0 } else { 20_000 });
         }
-        if !visible {
+        if !engaged {
             self.cancel(Tick::DotRead);
         } else if self.st.dot.online && !self.st.dot.reading && !self.st.dot.busy && !self.waiting(Tick::DotRead) {
             self.after(Tick::DotRead, 0);
         }
     }
     pub fn dot_probe(&mut self) {
-        let Some(visible) = self.st.dot.visible else { return };
-        self.later(Tick::DotProbe, if visible { 3100 } else { 20_000 });
+        let Some(engaged) = self.st.dot.engaged else { return };
+        self.later(Tick::DotProbe, if engaged { 3100 } else { 20_000 });
         if self.st.dot.probe.is_some() {
             return;
         }
@@ -114,24 +117,25 @@ impl App {
     pub fn dot_read(&mut self) {
         let panel = self.dot_open();
         let chat = &mut self.st.dot;
-        if !chat.online || chat.reading || chat.busy || chat.visible != Some(true) {
+        if !chat.online || chat.reading || chat.busy || chat.engaged != Some(true) {
             return;
         }
         chat.reading = true;
         let generation = chat.generation;
         let cfg = &self.st.cfg.dot;
+        let history = !chat.fresh && (panel || chat.awaiting.is_some());
         if let Some(id) = chat.conversation.as_ref().filter(|_| panel && chat.next_state.is_some_and(|t| t > Instant::now())) {
             let url = format!("{}/api/conversations/{id}?limit=80", cfg.server);
             job(&self.link, move || Reply::History(generation, web::local_get(&url).ok().and_then(|s| serde_json::from_str(&s).ok())));
         } else {
-            let url = cfg.state(chat.conversation.as_deref(), panel && !chat.fresh);
+            let url = cfg.state(chat.conversation.as_deref(), history);
             chat.next_state = Some(Instant::now() + Duration::from_secs(6));
             // A missing dot must not strand the picker. Offer the remaining dots without
             // ever taking their conversation as the requested dot's history.
             let fallback = format!("{}/api/smooth/state?limit=0", cfg.server);
             job(&self.link, move || {
                 let state = web::local_get(&url).or_else(|e| if web::missing(&e) { web::local_get(&fallback) } else { Err(e) });
-                Reply::State(generation, state.ok().and_then(|s| serde_json::from_str(&s).ok()), panel)
+                Reply::State(generation, state.ok().and_then(|s| serde_json::from_str(&s).ok()), history)
             });
         }
     }
@@ -239,8 +243,26 @@ impl App {
         if changed || !ok {
             self.dirty |= topic::DOT;
         }
-        if self.st.dot.visible == Some(true) {
-            self.after(Tick::DotRead, if self.dot_open() && self.st.dot.conversation.is_some() { 1700 } else { 7500 });
+        if self.st.dot.engaged == Some(true) {
+            let waiting = self.st.dot.awaiting.is_some();
+            let open = self.dot_open() && self.st.dot.conversation.is_some();
+            self.after(Tick::DotRead, if waiting || open { 1700 } else { 7500 });
+        }
+    }
+    /// A new answer arrived in the last open chat: chime and wash the bottom of the main screen.
+    fn dot_notice(&mut self) {
+        let _ = audio::notify_sound();
+        let main = self.st.main;
+        let (st, motion) = (&self.st, self.motion);
+        let mut on_main = false;
+        for s in self.screens.iter_mut().filter(|s| s.m.id == main) {
+            s.signal(st, motion);
+            on_main = true;
+        }
+        if !on_main {
+            if let Some(s) = self.screens.first_mut() {
+                s.signal(st, motion);
+            }
         }
     }
     pub fn dot_reply(&mut self, reply: Reply) {
@@ -253,6 +275,9 @@ impl App {
                 if self.st.dot.finish_probe(start, ok, Instant::now()) {
                     self.st.dot.invalidate();
                     self.st.dot.ready = self.st.dot.fresh;
+                    if !self.st.dot.online {
+                        self.st.dot.stop_waiting();
+                    }
                     self.dirty |= topic::DOT;
                     if self.dot_open() {
                         self.dot_page(Page::Chat);
@@ -262,26 +287,48 @@ impl App {
                     }
                 }
             }
-            Reply::State(g, state, panel) if g == self.st.dot.generation => {
+            Reply::State(g, state, history) if g == self.st.dot.generation => {
                 let ok = state.is_some();
-                let changed = state.is_some_and(|mut s| {
-                    if !s.dots.iter().any(|d| d.id == self.st.cfg.dot.dot) {
-                        s.conversations.clear();
-                        s.conversation_id = None;
-                        s.messages.clear();
+                let allow = self.dot_open() || self.st.dot.awaiting.is_some();
+                let dot_id = self.st.cfg.dot.dot.clone();
+                let (changed, noticed) = match state {
+                    Some(mut s) => {
+                        if !s.dots.iter().any(|d| d.id == dot_id) {
+                            s.conversations.clear();
+                            s.conversation_id = None;
+                            s.messages.clear();
+                        }
+                        let changed = self.st.dot.apply(s, history);
+                        let noticed = self.st.dot.observe(&dot_id, allow, history);
+                        (changed, noticed)
                     }
-                    self.st.dot.apply(s, panel)
-                });
-                self.dot_read_done(ok, changed);
+                    None => (false, false),
+                };
+                if noticed {
+                    self.dot_notice();
+                }
+                self.dot_read_done(ok, changed || noticed);
             }
             Reply::History(g, history) if g == self.st.dot.generation => {
                 let ok = history.is_some();
-                let changed = history.is_some_and(|h| {
-                    let changed = self.st.dot.messages != h.messages;
-                    self.st.dot.messages = h.messages;
-                    changed
-                });
-                self.dot_read_done(ok, changed);
+                let allow = self.dot_open() || self.st.dot.awaiting.is_some();
+                let dot_id = self.st.cfg.dot.dot.clone();
+                let (changed, noticed) = match history {
+                    Some(h) => {
+                        let changed = self.st.dot.messages != h.messages;
+                        self.st.dot.messages = h.messages;
+                        if changed {
+                            self.st.dot.next_state = None;
+                        }
+                        let noticed = self.st.dot.observe(&dot_id, allow, true);
+                        (changed, noticed)
+                    }
+                    None => (false, false),
+                };
+                if noticed {
+                    self.dot_notice();
+                }
+                self.dot_read_done(ok, changed || noticed);
             }
             Reply::Sent(text, sent) => {
                 self.st.dot.busy = false;
@@ -292,6 +339,8 @@ impl App {
                     if self.st.draft(Field::DotMessage) == text {
                         self.st.drafts.insert(Field::DotMessage, Default::default());
                     }
+                    self.st.dot.expect_reply();
+                    self.st.dot.next_state = None;
                 } else {
                     self.st.dot.error = Some(tr("Could not send. Check the chat before trying again.").into());
                 }
