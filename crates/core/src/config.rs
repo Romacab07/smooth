@@ -1,6 +1,7 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::agents::Maker;
 use crate::color::Color;
+use crate::custom::CustomCfg;
 use crate::feeds::Town;
 use crate::stash::Stash;
 use serde::de::DeserializeOwned;
@@ -227,6 +228,7 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    Custom,
 }
 
 impl Island {
@@ -246,6 +248,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Custom,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -332,6 +335,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub custom: CustomCfg,
     pub tools: Tools,
 }
 
@@ -1382,6 +1386,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            custom: section(&t, "custom"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1404,6 +1409,7 @@ impl Config {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
     }
     pub fn repair(&mut self) {
+        self.custom.clean();
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
@@ -1893,6 +1899,39 @@ mod tests {
         assert!(Engine::KNOWN.iter().all(|k| site(k.2).is_some()));
         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
     }
+
+    #[test]
+    fn custom_island_is_opt_in() {
+        let c = Config::default();
+        assert!(!c.bar.order.contains(&Island::Custom));
+        assert!(Island::ALL.contains(&Island::Custom));
+        assert!(!Island::Custom.fixed());
+    }
+
+    #[test]
+    fn custom_round_trips_and_normalizes() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"custom\"]\n[custom]\nname = \"  Weather  \"\nglyph = \"  wx  \"\nopen = \"  https://example.com/  \"\n");
+        assert_eq!(c.custom.name, "Weather");
+        assert_eq!(c.custom.glyph, "wx");
+        assert_eq!(c.custom.open, "https://example.com/");
+        assert!(c.bar.order.contains(&Island::Custom));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+
+        let bad = Config::parse("[custom]\nname = \"  Long custom island name over limit  \"\nglyph = \"  abcd  \"\nopen = \"ftp://example.com/a\"\n");
+        assert_eq!(bad.custom.name, "Long custom island name");
+        assert_eq!(bad.custom.glyph, "ab");
+        assert!(bad.custom.open.is_empty());
+    }
+
+    #[test]
+    fn custom_defaults_for_older_files() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]\n");
+        assert_eq!(c.custom, CustomCfg::default());
+        assert!(!c.bar.order.contains(&Island::Custom));
+        let partial = Config::parse("[custom]\nname = 7\nglyph = \"ok\"\n");
+        assert_eq!(partial.custom, CustomCfg { name: String::new(), glyph: "ok".into(), open: String::new() });
+    }
+
     #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");

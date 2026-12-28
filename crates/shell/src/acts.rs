@@ -1081,7 +1081,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::CustomName | Field::CustomGlyph | Field::CustomOpen => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1099,6 +1099,21 @@ impl App {
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };
                 self.set(|c| c.search.own = own)
+            }
+            Field::CustomName | Field::CustomGlyph | Field::CustomOpen => {
+                self.set(|c| match f {
+                    Field::CustomName => c.custom.name = t,
+                    Field::CustomGlyph => c.custom.glyph = t,
+                    _ => c.custom.open = t,
+                });
+                // Show the value kept by Config::repair, including a cleared address.
+                let custom = &self.st.cfg.custom;
+                let value = match f {
+                    Field::CustomName => &custom.name,
+                    Field::CustomGlyph => &custom.glyph,
+                    _ => &custom.open,
+                };
+                self.st.drafts.insert(f, TextBox::new(value));
             }
             Field::Github => {
                 let name = feeds::github_user(&t).to_string();

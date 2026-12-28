@@ -447,6 +447,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.forecast = if name == "weather" { 0 } else { 2 };
             What::Weather
         }
+        "custom" => {
+            // The panel, as it is while no address is set.
+            st.cfg.custom.open.clear();
+            What::Widget(Island::Custom)
+        }
+        "custom-bar" => {
+            st.cfg.bar.put(Island::Custom, Some(smooth_core::config::Zone::Middle));
+            return Some(vec![]);
+        }
+        "custom-settings" => {
+            st.cfg.bar.put(Island::Custom, Some(smooth_core::config::Zone::Middle));
+            let c = &st.cfg.custom;
+            for (f, t) in [(Field::CustomName, &c.name), (Field::CustomGlyph, &c.glyph), (Field::CustomOpen, &c.open)] {
+                st.drafts.insert(f, TextBox::new(t));
+            }
+            What::Settings(Page::Islands)
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-recent" => {
             let files = [r"C:\Work\Garden.txt", r"C:\One\Letter.txt", r"C:\Two\Letter.txt"].map(String::from).to_vec();
@@ -949,6 +966,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     cfg.bar.always_show = vec!["Notes".into()];
+    cfg.custom.name = "My shortcut".into();
+    cfg.custom.glyph = "★".into();
+    cfg.custom.open = "https://example.com/".into();
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
     st.rtl = smooth_core::i18n::rtl();
     let day = Date::new(2026, 5, 14);

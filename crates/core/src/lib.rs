@@ -11,6 +11,7 @@ pub mod codes;
 pub mod config;
 pub mod copilot;
 pub mod counters;
+pub mod custom;
 pub mod date;
 pub mod downloads;
 pub mod edit;

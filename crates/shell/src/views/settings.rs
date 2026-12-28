@@ -327,6 +327,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Custom => tr("Custom island"),
         Island::ShowDesktop => tr("Show desktop"),
     }
 }
@@ -410,6 +411,9 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.player",
             "pill.lyrics",
             "home.new_songs",
+            "custom.name",
+            "custom.glyph",
+            "custom.open",
         ],
         Page::Apps => &[
             "bar.icon_size",
@@ -872,6 +876,11 @@ fn islands(l: &mut List) {
         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
     }
     pill(l);
+    l.section(tr("Custom island"));
+    l.note(tr("Set a name and where it opens"));
+    l.field(tr("Name"), "", Field::CustomName, tr("Custom island"));
+    l.field(tr("Icon"), "", Field::CustomGlyph, "⭐");
+    l.field(tr("Opens"), "", Field::CustomOpen, "https://…");
 }
 
 fn pill(l: &mut List) {
