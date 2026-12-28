@@ -57,6 +57,9 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    DotProbe,
+    DotDeadline,
+    DotRead,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -786,6 +789,8 @@ impl App {
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        self.dot_demand(bar);
         self.media_keys();
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -895,6 +900,13 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::StartGroup => self.arm_start_group(),
+            Tick::DotProbe => self.dot_probe(),
+            Tick::DotDeadline => {
+                if let Some(start) = self.st.dot.probe {
+                    self.dot_reply(crate::dot::Reply::Health(start, false));
+                }
+            }
+            Tick::DotRead => self.dot_read(),
             Tick::Minute => {
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
                 let was_day = was.div_euclid(86_400);
@@ -1566,6 +1578,7 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Dot(reply) => self.dot_reply(*reply),
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
@@ -2826,6 +2839,12 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
+            What::Widget(Island::OpenDot) => {
+                self.st.dot.invalidate();
+                self.dot_page(smooth_core::dot::Page::Chat);
+                self.after(Tick::DotProbe, 0);
+                self.after(Tick::DotRead, 0);
+            }
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;

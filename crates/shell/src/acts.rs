@@ -489,6 +489,20 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::DotPage(page) => self.dot_page(page),
+            Act::DotSelect(id) => self.dot_thread(Some(id)),
+            Act::DotRecent(id) => self.dot_recent(id),
+            Act::DotNew => self.dot_thread(None),
+            Act::DotModel(model) => self.dot_model(model),
+            Act::DotRetry => self.dot_retry(),
+            Act::DotAttach => self.dot_attach(None),
+            Act::DotRemove(index) => {
+                if !self.st.dot.busy && index < self.st.dot.pending.len() {
+                    self.st.dot.pending.remove(index);
+                    self.st.dot.error = None;
+                    self.dirty |= topic::DOT;
+                }
+            }
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.chose(&h);
@@ -1004,6 +1018,7 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
+            Field::DotMessage => self.dot_send(),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

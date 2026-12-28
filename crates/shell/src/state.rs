@@ -164,6 +164,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    DotMessage,
     Search,
     FolderName,
     Todo,
@@ -338,6 +339,14 @@ pub enum Act {
     EventDelete(usize),
     Field(Field),
     Submit(Field),
+    DotPage(smooth_core::dot::Page),
+    DotSelect(String),
+    DotRecent(String),
+    DotModel(Option<String>),
+    DotAttach,
+    DotRemove(usize),
+    DotRetry,
+    DotNew,
     Slide(Slide),
     Result(usize),
     Session(Session),
@@ -602,6 +611,7 @@ impl TrayDrag {
 
 pub struct State {
     pub cfg: Config,
+    pub dot: smooth_core::dot::Chat,
     pub look: os::util::SystemLook,
     /// The language is read from right to left, and so everything is laid out.
     pub rtl: bool,
@@ -846,6 +856,7 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            dot: Default::default(),
             cfg,
             look,
             rtl: false,

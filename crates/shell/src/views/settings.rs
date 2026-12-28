@@ -323,6 +323,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Gpu => tr("Graphics card"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
+        Island::OpenDot => tr("Open Dot"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
@@ -813,6 +814,11 @@ fn islands(l: &mut List) {
         }
         if i == Island::Desktops && now.is_some() {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));
+        }
+        if i == Island::OpenDot && now.is_some() {
+            l.section(tr("Open Dot"));
+            let status = if st.dot.online { tr("Connected") } else { tr("Disconnected") };
+            l.button(status, &cfg.dot.server, tr("Open in the browser"), Act::Url(st.dot.url(&cfg.dot)));
         }
     }
     // On an upright bar there is only room for the compact form.
@@ -1468,6 +1474,8 @@ mod tests {
             "feeds.calendars",
             "ai.sources",
             "ai.accounts",
+            "dot.server",
+            "dot.dot",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

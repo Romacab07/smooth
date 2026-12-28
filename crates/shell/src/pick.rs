@@ -28,6 +28,17 @@ fn ask(kind: &GUID, name: &str, pattern: PCWSTR, suggest: PCWSTR) -> Option<Stri
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
     }
 }
+pub fn files() -> Option<Vec<String>> {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT).ok()?;
+        d.Show(None).ok()?;
+        let items = d.GetResults().ok()?;
+        (0..items.GetCount().ok()?).map(|i| items.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)).collect()
+    }
+}
 pub fn picture() -> Option<String> {
     ask(&FileOpenDialog, tr("Picture"), w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp"), PCWSTR::null())
 }

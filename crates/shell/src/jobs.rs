@@ -45,6 +45,7 @@ pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 pub enum Msg {
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
+    Dot(Box<crate::dot::Reply>),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),

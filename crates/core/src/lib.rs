@@ -13,6 +13,7 @@ pub mod copilot;
 pub mod counters;
 pub mod custom;
 pub mod date;
+pub mod dot;
 pub mod downloads;
 pub mod edit;
 pub mod feeds;

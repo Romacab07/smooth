@@ -2,6 +2,7 @@
 pub mod bar;
 pub mod clips;
 pub mod custom;
+pub mod dot;
 pub mod home;
 pub mod marks;
 pub mod menu;
@@ -53,6 +54,7 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    pub const DOT: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -95,6 +97,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
+        What::Island(I::OpenDot) => DOT,
+        What::Widget(I::OpenDot) => DOT | EDIT | VIEW,
+        What::Settings(Page::Islands) => DOT | VIEW | EDIT | ICONS | UPDATE | PLAYERS,
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -190,6 +195,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Player => ("player".into(), (st.tab == Tab::Lyrics).to_string()),
         What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
+        What::Widget(I::OpenDot) => ("dot".into(), format!("{:?}{:?}{}", st.dot.page, st.dot.conversation, st.cfg.dot.dot)),
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
@@ -218,6 +224,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(Island::Custom) => custom::SIZE,
+        What::Widget(Island::OpenDot) => dot::size(ctx),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
@@ -266,6 +273,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(Island::Custom) => custom::draw(ui),
+        What::Widget(Island::OpenDot) => dot::draw(ui),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Note => note::draw(ui),
@@ -292,6 +300,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::StartFolder(_) => start::folder_body(ui),
         What::Clips => clips::body(ui),
         What::Quick(q) => quick::body(ui, *q),
+        What::Widget(smooth_core::config::Island::OpenDot) => dot::body(ui),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
         What::Menu(m) => menu::body(ui, m),

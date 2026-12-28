@@ -229,6 +229,8 @@ pub enum Island {
     Desktops,
     ShowDesktop,
     Custom,
+    #[serde(rename = "opendot")]
+    OpenDot,
 }
 
 impl Island {
@@ -249,6 +251,7 @@ impl Island {
         Island::Desktops,
         Island::ShowDesktop,
         Island::Custom,
+        Island::OpenDot,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -336,6 +339,7 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub custom: CustomCfg,
+    pub dot: crate::dot::DotCfg,
     pub tools: Tools,
 }
 
@@ -1387,6 +1391,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             custom: section(&t, "custom"),
+            dot: section(&t, "dot"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1410,6 +1415,7 @@ impl Config {
     }
     pub fn repair(&mut self) {
         self.custom.clean();
+        self.dot.repair();
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
@@ -1932,6 +1938,15 @@ mod tests {
         assert_eq!(partial.custom, CustomCfg { name: String::new(), glyph: "ok".into(), open: String::new() });
     }
 
+    #[test]
+    fn local_chat_is_opt_in_and_round_trips() {
+        assert!(!Config::default().bar.order.contains(&Island::OpenDot));
+        let c = Config::parse("[bar]\norder=['pill','apps','opendot']\n[dot]\ndot='dot_two'\nserver='http://outside.invalid'");
+        assert!(c.bar.order.contains(&Island::OpenDot));
+        assert_eq!(c.dot.server, "http://127.0.0.1:3100");
+        assert_eq!(c.dot.dot, "dot_two");
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
     #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");

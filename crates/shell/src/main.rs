@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod ask;
 mod clips;
+mod dot;
 mod drop;
 mod guard;
 mod icons;

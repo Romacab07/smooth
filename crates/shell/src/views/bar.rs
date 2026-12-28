@@ -155,6 +155,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
             Island::Pill if upright => Some(s.detail.clone()),
             Island::Custom if super::custom::cut(st, sh) => Some(super::custom::label(st).into()),
+            Island::OpenDot => Some(format!("{}: {}", s.label, s.detail)),
             _ => None,
         };
     }
@@ -216,6 +217,10 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                 }
         }),
         Island::Network => format!("{} {}{}{} {}", tr("Download"), speed(&st.cfg.bar, s.down), comma(), tr("Upload"), speed(&st.cfg.bar, s.up)),
+        Island::OpenDot => {
+            let state = if st.dot.online { tr("Connected") } else { tr("Disconnected") };
+            format!("{state} · {} · {}", st.dot.name(&st.cfg.dot), dot_status(st))
+        }
         Island::Ai => {
             let all: Vec<_> = on_bar(st)
                 .flat_map(|(p, all)| {
@@ -253,6 +258,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
+        Island::OpenDot => w("Open Dot"),
         Island::Cpu => w("Processor"),
         Island::Gpu => w("Graphics card"),
         Island::Disk => w("Disks"),
@@ -626,6 +632,13 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
 
+fn dot_status(st: &State) -> &'static str {
+    if !st.dot.online {
+        return tr("Not available");
+    }
+    st.dot.current(&st.cfg.dot).map_or(tr("Loading…"), super::dot::dot_status)
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -936,6 +949,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for part in span(st.screen.total(day)).split(' ') {
                 f.text(part, 12.5, 600, c.text);
             }
+        }
+        Island::OpenDot => {
+            f.add(16.0, |ui, r| super::dot::led(ui, r.cx(), r.cy(), st.dot.online));
+            f.gap(7.0);
+            let name = st.dot.name(&st.cfg.dot);
+            let status = dot_status(st);
+            let width = f.sh.measure(&name, 13.0, 600, None).0.max(f.sh.measure(status, 11.0, 400, None).0).ceil().clamp(50.0, 150.0) + 1.0;
+            f.add(width, |ui, r| {
+                ui.text(&name, rect(r.x, r.cy() - 16.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(status, rect(r.x, r.cy() + 1.0, r.w, 15.0), 11.0, 400, c.dim);
+            });
         }
         Island::ScreenTime => {
             for (id, _) in st.screen.top(day, 3) {

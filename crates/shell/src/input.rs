@@ -1265,6 +1265,7 @@ impl App {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
+            What::Widget(Island::OpenDot) if self.st.dot.online && self.st.dot.page == smooth_core::dot::Page::Chat => Some(Field::DotMessage),
             _ => None,
         }
     }
@@ -1448,6 +1449,9 @@ impl App {
         match k {
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
+            VK_ESCAPE if self.panel() == Some(&What::Widget(Island::OpenDot)) && self.st.dot.page != smooth_core::dot::Page::Chat => {
+                return self.dot_page(smooth_core::dot::Page::Chat);
+            }
             VK_ESCAPE if self.st.start_folder.is_some() => {
                 if self.st.field == Some(Field::FolderName) {
                     self.st.drafts.remove(&Field::FolderName);
@@ -2211,7 +2215,14 @@ impl App {
                     Goal::Pin(_) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
                 }));
-                let on_pill = load != Load::Other && matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
+                let hit = self.screens[n].hit(&self.st, x, y);
+                let on_pill = load != Load::Other && matches!(hit, Some((Slot::Bar(Island::Pill), _)));
+                if matches!(hit, Some((Slot::Bar(Island::OpenDot), _))) && self.shown.panel.is_none() {
+                    if let Some(r) = self.screens[n].island(Island::OpenDot) {
+                        self.open_soft(What::Widget(Island::OpenDot), self.screens[n].m.id, r);
+                        self.dot_retry();
+                    }
+                }
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
@@ -2255,6 +2266,21 @@ impl App {
     }
     pub fn dropped(&mut self, h: isize, load: Load, at: (i32, i32), files: Vec<String>, pictures: Vec<Vec<u8>>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        if let Some(n) = self.index(h) {
+            let (x, y) = self.screens[n].desktop_point(at.0, at.1);
+            let target = self.screens[n].hit(&self.st, x, y).and_then(|(slot, _)| self.screens[n].surface(slot)).is_some_and(|s| s.what == What::Widget(Island::OpenDot));
+            if target {
+                let monitor = self.screens[n].m.id;
+                self.dragged(h, load, None);
+                if !files.is_empty() {
+                    if self.soft {
+                        self.open(What::Widget(Island::OpenDot), Some(monitor), None);
+                    }
+                    self.dot_attach(Some(files));
+                }
+                return;
+            }
+        }
         let goal = self.index(h).and_then(|n| {
             let (x, y) = self.screens[n].desktop_point(at.0, at.1);
             self.goal(n, x, y, load)

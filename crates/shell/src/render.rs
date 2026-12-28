@@ -206,6 +206,39 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "calendar" => What::Calendar,
+        "dot" | "dot-offline" | "dot-bar" | "dot-bar-offline" | "dot-models" | "dot-dots" | "dot-files" | "dot-recent" => {
+            use smooth_core::dot::{Dot, Page as ChatPage, Pending};
+            st.dot.online = !name.ends_with("offline");
+            st.dot.ready = true;
+            st.dot.conversation = Some("conv_1".into());
+            st.dot.conversations =
+                ["Tomorrow's agenda", "Weekly notes"].into_iter().enumerate().map(|(i, t)| smooth_core::dot::Conversation { id: format!("conv_{}", i + 1), title: t.into() }).collect();
+            st.dot.dots = vec![
+                Dot { id: st.cfg.dot.dot.clone(), name: "Yunipi".into(), status: "working".into(), activity: None, model: None },
+                Dot { id: "dot_b".into(), name: "Atlas".into(), status: "idle".into(), activity: None, model: Some("omniroute:dots-plan".into()) },
+            ];
+            st.dot.default_model = "omniroute:dots-plan".into();
+            st.dot.models = vec![st.dot.default_model.clone(), "opencode-go:deepseek-v4.1-flash".into(), "opencode-go:glm-5.3".into()];
+            st.dot.page = match name {
+                "dot-models" => ChatPage::Models,
+                "dot-dots" => ChatPage::Dots,
+                "dot-files" => ChatPage::Files,
+                "dot-recent" => ChatPage::Recent,
+                _ => ChatPage::Chat,
+            };
+            st.dot.messages = serde_json::from_str(r#"[
+                {"id":"one","role":"user","text":"Can you check the draft for tomorrow?"},
+                {"id":"two","role":"activity","text":"Reading the agenda"},
+                {"id":"three","role":"dot","text":"The meeting starts at 10:00. I added the revised schedule and a short checklist.","attachments":[{"id":"file_1","name":"Agenda.pdf","mime":"application/pdf","size":24576}]},
+                {"id":"four","role":"card","text":"","card":{"title":"Share the agenda?","detail":"Review the recipients before sending."}}
+            ]"#).unwrap();
+            st.dot.pending.push(Pending { path: Default::default(), name: "Checklist.txt".into(), size: 416 });
+            if name.starts_with("dot-bar") {
+                What::Island(Island::OpenDot)
+            } else {
+                What::Widget(Island::OpenDot)
+            }
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;

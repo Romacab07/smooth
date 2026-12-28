@@ -542,6 +542,11 @@ impl Page {
         let mut b = match was {
             Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
             was => {
+                // Follow the newest message unless the reader has scrolled up.
+                let follow = day.is_none()
+                    && matches!(w, What::Widget(smooth_core::config::Island::OpenDot))
+                    && cx.st.dot.page == smooth_core::dot::Page::Chat
+                    && (swap || was.as_ref().is_none_or(|old| old.limit() - old.scroll < 4.0));
                 let mut b = Body::new(cx, &self.root, area, total, day)?;
                 if swap {
                     b.scroll = 0.0;
@@ -552,6 +557,10 @@ impl Page {
                 } else if let Some(old) = was {
                     self.drop_part(&old.clip);
                     b.scroll = if old.day == day { old.scroll.clamp(0.0, b.limit()) } else { 0.0 };
+                    glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+                }
+                if follow {
+                    b.scroll = b.limit();
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
                 }
                 // It must be in its place before it is seen for the first time.
